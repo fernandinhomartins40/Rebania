@@ -14,7 +14,6 @@ import { farmRoutes } from "./modules/farms.ts";
 import { importRoutes } from "./modules/imports.ts";
 import { mediaRoutes } from "./modules/media.ts";
 import { reproRoutes } from "./modules/repro/routes.ts";
-import { fuseAdminRoutes } from "./modules/fuse-admin.ts";
 import { healthRoutes } from "./modules/health/routes.ts";
 import { commerceRoutes } from "./modules/commerce/routes.ts";
 import { aiRoutes } from "./modules/ai/routes.ts";
@@ -84,7 +83,6 @@ export async function buildApp(input: AppContext) {
   customerRoutes(app, ctx);
   webhookRoutes(app, ctx);
   depthRoutes(app, ctx);
-  fuseAdminRoutes(app, ctx);
   metricsRoutes(app, ctx);
 
   return app;

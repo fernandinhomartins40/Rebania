@@ -88,11 +88,6 @@ if [ -z "$(env_get PLATFORM_SECRETS_KEY)" ]; then
   env_set PLATFORM_SECRETS_KEY "$(openssl rand -base64 32)"
 fi
 
-# Chave do conector do super painel: vem do secret do GitHub; ausente, mantém a atual.
-if [ -n "${FUSE_ADMIN_KEY:-}" ]; then
-  env_set FUSE_ADMIN_KEY "$FUSE_ADMIN_KEY"
-fi
-
 PREVIOUS="$(env_get REBANIA_TAG)"
 echo "Release anterior: ${PREVIOUS:-<nenhuma>} -> nova: $RELEASE"
 env_set REBANIA_REGISTRY "$REGISTRY"

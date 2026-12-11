@@ -69,8 +69,6 @@ services:
       BILLING_PROVIDER: ${BILLING_PROVIDER:-none}
       BILLING_WEBHOOK_SECRET: ${BILLING_WEBHOOK_SECRET:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
-      # Conector do super painel (Fuse Control); vazio = rotas desligadas.
-      FUSE_ADMIN_KEY: ${FUSE_ADMIN_KEY:-}
       # Cofre do console (chave do VeloMail, verificação em duas etapas da equipe).
       PLATFORM_SECRETS_KEY: ${PLATFORM_SECRETS_KEY:-}
       APP_VERSION: ${REBANIA_TAG}
