@@ -3,8 +3,9 @@ name: Deploy (GHCR -> VPS 112)
 # Mesmo modelo do DigiUrban (build-images.yml), adaptado ao Rebania:
 # - as imagens são construídas em runners do GitHub e publicadas no GHCR;
 # - a VPS 72.60.10.112 só faz `pull` e sobe (nunca compila);
-# - o deploy entra na VPS 112 por SSH com senha; o ÚNICO secret é VPS_PASSWORD
-#   (o GITHUB_TOKEN usado no GHCR é automático do GitHub, não é configurado);
+# - o deploy entra na VPS 112 por SSH com a chave de deploy (secret DEPLOY_SSH_KEY) e a chave
+#   de host fixada em .github/vps_known_hosts (.github/actions/ssh-vps). A senha (VPS_PASSWORD)
+#   só vale na transição, com aviso; o GITHUB_TOKEN do GHCR é automático do GitHub;
 # - backup antes das migrações, healthcheck e rollback automático em
 #   infra/scripts/deploy.sh.
 # Rollback manual: "Run workflow" informando `release` = SHA já publicado.
@@ -100,7 +101,9 @@ jobs:
       VPS_USER: root
       APP_DIR: /opt/rebania
       RELEASE: ${{ inputs.release || github.sha }}
-      # ÚNICO secret do deploy. Usado só pelo sshpass (-e lê de SSHPASS), nunca impresso.
+      # Impressão da chave ed25519 da VPS 112 (a mesma do Kondify); confere .github/vps_known_hosts.
+      VPS_HOST_FINGERPRINT: SHA256:6ZU1oyYcSKKrodyE2uYKme3ciSkCWFxfniTKCGn7NW8
+      # Só na transição para a DEPLOY_SSH_KEY: usada pelo sshpass (-e lê de SSHPASS), nunca impressa.
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
     steps:
       - name: Checkout (só a infraestrutura)
@@ -109,22 +112,28 @@ jobs:
           sparse-checkout: infra
           ref: ${{ inputs.release || github.sha }}
 
-      - name: Preparar SSH
-        run: |
-          set -e
-          if [ -z "$SSHPASS" ]; then
-            echo "::error::Secret VPS_PASSWORD não configurado (Settings > Secrets and variables > Actions)."
-            exit 1
-          fi
-          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass >/dev/null
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      # A ação de SSH e o known_hosts vêm sempre do commit que roda o workflow, também no
+      # rollback para uma release anterior a eles.
+      - name: Checkout (SSH da VPS)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+          path: atual
+
+      - name: Preparar SSH (chave de host fixada)
+        uses: ./atual/.github/actions/ssh-vps
+        with:
+          host: ${{ env.VPS_HOST }}
+          usuario: ${{ env.VPS_USER }}
+          impressao: ${{ env.VPS_HOST_FINGERPRINT }}
+          chave: ${{ secrets.DEPLOY_SSH_KEY }}
+          senha: ${{ secrets.VPS_PASSWORD }}
 
       - name: Enviar compose, scripts e vhost para /opt/rebania (o .env da VPS não é tocado)
         run: |
           set -e
           tar -czf - --exclude='compose/.env' --exclude='compose/docker-compose.dev.yml' infra \
-            | sshpass -e ssh -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+            | $VPS_SSH \
                 "mkdir -p '$APP_DIR' && tar -xzf - -C '$APP_DIR' && chmod 755 '$APP_DIR'/infra/scripts/*.sh"
 
       - name: Preparar a VPS (idempotente) e fazer o deploy
@@ -134,7 +143,7 @@ jobs:
           GHCR_USER: ${{ github.actor }}
         run: |
           set -e
-          printf '%s\n' "$GHCR_TOKEN" | sshpass -e ssh -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+          printf '%s\n' "$GHCR_TOKEN" | $VPS_SSH \
             "set -e
              cd '$APP_DIR'
              docker login ghcr.io -u '$GHCR_USER' --password-stdin

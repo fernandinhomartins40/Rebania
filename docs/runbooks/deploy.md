@@ -1,10 +1,10 @@
 # Runbook — Deploy na VPS (72.60.10.112 · www.rebania.com.br)
 
-> O pipeline publica a cada push na `main`. O único secret é `VPS_PASSWORD`, a senha de root da VPS 72.60.10.112.
+> O pipeline publica a cada push na `main`. O secret do deploy é `DEPLOY_SSH_KEY`, a chave privada de deploy da VPS 72.60.10.112; a chave de host da VPS fica fixada em `.github/vps_known_hosts`. A `VPS_PASSWORD` (senha de root) só vale até a chave ser criada, com aviso no log.
 
 ## Visão geral (VPS 72.60.10.112 · www.rebania.com.br)
 - **Build:** `.github/workflows/deploy.yml` roda o CI completo e, se passar, constrói `rebania-{api,worker,migrate,web}` em runners do GitHub e publica no GHCR (`ghcr.io/fernandinhomartins40/rebania-*:<sha>` e `:latest`). A VPS nunca compila.
-- **Deploy:** só em push na `main` (ou "Run workflow"). Um runner do GitHub entra em `root@72.60.10.112` por SSH com a senha do secret **`VPS_PASSWORD`**, que é o único secret. Ele envia `infra/` para `/opt/rebania`, preservando o `.env`. Depois roda `setup-host.sh`, que é idempotente: instala Docker se faltar, cria o `.env` uma única vez, instala o vhost e o certificado. Em seguida roda `deploy.sh`, que faz pull → backup → migrações → up → healthcheck. Se o healthcheck falhar, volta sozinho para a release anterior. Por fim remove apenas imagens antigas do Rebania, mantendo a atual e a anterior.
+- **Deploy:** só em push na `main` (ou "Run workflow"). Um runner do GitHub entra em `root@72.60.10.112` por SSH com a chave do secret **`DEPLOY_SSH_KEY`** e só aceita a VPS cuja chave de host bate com `.github/vps_known_hosts` (`.github/actions/ssh-vps`). Sem a chave, usa a `VPS_PASSWORD` e avisa no log. Ele envia `infra/` para `/opt/rebania`, preservando o `.env`. Depois roda `setup-host.sh`, que é idempotente: instala Docker se faltar, cria o `.env` uma única vez, instala o vhost e o certificado. Em seguida roda `deploy.sh`, que faz pull → backup → migrações → up → healthcheck. Se o healthcheck falhar, volta sozinho para a release anterior. Por fim remove apenas imagens antigas do Rebania, mantendo a atual e a anterior.
 - **GHCR:** o pull na VPS usa o `GITHUB_TOKEN` automático da execução, que o GitHub gera e expira sozinho. Não é um secret a configurar. A VPS faz logout no fim.
 - **Rollback manual:** Actions → *Deploy (GHCR -> VPS 112)* → *Run workflow* com `release=<sha anterior>`. O build é pulado e a imagem já publicada é reimplantada.
 - **Proteção:** o job usa o environment `production`. Em Settings → Environments → production, exija aprovação se quiser um "ok" antes de cada deploy.
@@ -24,8 +24,15 @@ Registre o resultado em `docs/DECISIONS.md` (P-04). Se 8088 estiver ocupada, tro
 ## 1. DNS
 No registro do domínio, crie registros `A` para `rebania.com.br` e `www.rebania.com.br` apontando para `72.60.10.112`.
 
-## 2. Secret
-No GitHub: repositório → Settings → Secrets and variables → Actions → *New repository secret*: nome `VPS_PASSWORD`, valor = senha de root da VPS 72.60.10.112. Nenhum outro secret é necessário.
+## 2. Secret (chave de deploy)
+A VPS 72.60.10.112 é a mesma do Kondify e do Fuse Aprova, que já entram com chave. Use a mesma chave de deploy deles ou gere uma só para o Rebania:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C deploy-rebania -f rebania_deploy   # na sua máquina
+ssh-copy-id -i rebania_deploy.pub root@72.60.10.112               # ou cole a .pub em /root/.ssh/authorized_keys
+```
+
+No GitHub: repositório → Settings → Secrets and variables → Actions → *New repository secret*: nome `DEPLOY_SSH_KEY`, valor = conteúdo de `rebania_deploy` (a privada). Rode um deploy, confira no log "SSH com a chave de deploy" e **apague a secret `VPS_PASSWORD`**. Se a VPS for reinstalada, a chave de host muda: confira a nova impressão no console da Hostinger e atualize `.github/vps_known_hosts` e `VPS_HOST_FINGERPRINT` nos workflows.
 
 ## 3. Primeiro deploy
 Faça push/merge na `main` (ou *Run workflow*) e acompanhe em Actions. O primeiro deploy:

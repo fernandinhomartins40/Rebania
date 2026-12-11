@@ -29,31 +29,36 @@ jobs:
       VPS_HOST: 72.60.10.112
       VPS_USER: root
       APP_DIR: /opt/rebania
+      VPS_HOST_FINGERPRINT: SHA256:6ZU1oyYcSKKrodyE2uYKme3ciSkCWFxfniTKCGn7NW8
+      # Só na transição para a DEPLOY_SSH_KEY (.github/actions/ssh-vps).
       SSHPASS: ${{ secrets.VPS_PASSWORD }}
       DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
     steps:
       - name: Conferir secrets
         run: |
-          if [ -z "$SSHPASS" ]; then
-            echo "::error::Secret VPS_PASSWORD não configurado."
-            exit 1
-          fi
           if [ "${#DEMO_PASSWORD}" -lt 10 ]; then
             echo "::error::Crie o secret DEMO_PASSWORD (mín. 10 caracteres) em Settings > Secrets and variables > Actions."
             exit 1
           fi
 
-      - name: Preparar SSH
-        run: |
-          set -e
-          sudo apt-get update -qq && sudo apt-get install -y -qq sshpass >/dev/null
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          ssh-keyscan -T 15 -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+      - name: Checkout (SSH da VPS)
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+
+      - name: Preparar SSH (chave de host fixada)
+        uses: ./.github/actions/ssh-vps
+        with:
+          host: ${{ env.VPS_HOST }}
+          usuario: ${{ env.VPS_USER }}
+          impressao: ${{ env.VPS_HOST_FINGERPRINT }}
+          chave: ${{ secrets.DEPLOY_SSH_KEY }}
+          senha: ${{ secrets.VPS_PASSWORD }}
 
       - name: Rodar o seed no container da API
         run: |
           set -e
-          printf '%s\n' "$DEMO_PASSWORD" | sshpass -e ssh -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+          printf '%s\n' "$DEMO_PASSWORD" | $VPS_SSH \
             "set -e
              IFS= read -r SEED_DEMO_PASSWORD
              export SEED_DEMO_PASSWORD

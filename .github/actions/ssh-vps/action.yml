@@ -1,0 +1,89 @@
+# =============================================================================
+# Prepara o SSH do runner para a VPS 72.60.10.112 com a chave de host FIXADA no repositório
+# (.github/vps_known_hosts, a mesma VPS do Kondify e do Fuse Aprova), em vez de aceitar a chave
+# que a rede entregar (ssh-keyscan). Confere a impressão SHA256 do arquivo contra `impressao` e
+# ABORTA se não bater.
+#
+# Autenticação, nesta ordem:
+#   1. secret DEPLOY_SSH_KEY (chave privada de deploy, sem senha): o caminho certo;
+#   2. secret VPS_PASSWORD (senha de root): só na transição, com aviso no log. Depois de criar a
+#      DEPLOY_SSH_KEY, apague a VPS_PASSWORD (docs/runbooks/deploy.md §1).
+#
+# Cria o host `vps` no ~/.ssh/config e grava em $GITHUB_ENV o comando `VPS_SSH` (`ssh vps` ou
+# `sshpass -e ssh vps`). Com senha, o job precisa ter SSHPASS no env.
+# =============================================================================
+name: SSH da VPS
+description: chave de host fixada + chave de deploy (ou senha, na transição)
+inputs:
+  host:
+    description: IP da VPS
+    required: true
+  usuario:
+    description: Usuário SSH
+    required: true
+  impressao:
+    description: Impressão SHA256 da chave ed25519 do host
+    required: true
+  chave:
+    description: Chave privada de deploy (secrets.DEPLOY_SSH_KEY)
+    required: false
+    default: ""
+  senha:
+    description: Senha de root, só na transição (secrets.VPS_PASSWORD)
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Chave de host fixada e autenticação
+      shell: bash
+      env:
+        VPS_HOST: ${{ inputs.host }}
+        VPS_USUARIO: ${{ inputs.usuario }}
+        IMPRESSAO: ${{ inputs.impressao }}
+        CHAVE: ${{ inputs.chave }}
+        SENHA: ${{ inputs.senha }}
+      run: |
+        set -euo pipefail
+        # .github/vps_known_hosts, ao lado desta ação (.github/actions/ssh-vps -> ../../).
+        KH="$GITHUB_ACTION_PATH/../../vps_known_hosts"
+        [ -s "$KH" ] || { echo "::error::não achei .github/vps_known_hosts ao lado da ação"; exit 1; }
+        recebida="$(ssh-keygen -lf "$KH" -E sha256 | awk '$4 == "(ED25519)" {print $2}' | head -n 1)"
+        if [ "$recebida" != "$IMPRESSAO" ]; then
+          echo "::error title=Chave de host diferente::.github/vps_known_hosts tem '$recebida', mas a impressão esperada é '$IMPRESSAO'. Nada foi enviado. Se a VPS foi reinstalada, confira a impressão no console da Hostinger e atualize os dois."
+          exit 1
+        fi
+        install -d -m 700 ~/.ssh
+        install -m 600 "$KH" ~/.ssh/known_hosts
+
+        if [ -n "$CHAVE" ]; then
+          ( umask 077; printf '%s\n' "$CHAVE" | tr -d '\r' > ~/.ssh/rebania_deploy )
+          if ! ssh-keygen -y -f ~/.ssh/rebania_deploy >/dev/null 2>&1; then
+            echo "::error title=Chave inválida::DEPLOY_SSH_KEY não é uma chave privada OpenSSH válida (ou tem senha)."
+            exit 1
+          fi
+          autenticacao=("IdentityFile ~/.ssh/rebania_deploy" "IdentitiesOnly yes" "PasswordAuthentication no" "BatchMode yes")
+          echo "VPS_SSH=ssh vps" >> "$GITHUB_ENV"
+          echo "SSH com a chave de deploy e a chave de host fixada."
+        elif [ -n "$SENHA" ]; then
+          echo "::warning title=Deploy por senha::Crie a secret DEPLOY_SSH_KEY e apague a VPS_PASSWORD (docs/runbooks/deploy.md §1). A chave de host já está fixada."
+          if ! command -v sshpass >/dev/null 2>&1; then
+            sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq sshpass >/dev/null
+          fi
+          autenticacao=("PubkeyAuthentication no" "PreferredAuthentications password,keyboard-interactive")
+          echo "VPS_SSH=sshpass -e ssh vps" >> "$GITHUB_ENV"
+        else
+          echo "::error title=Secret ausente::Crie a secret DEPLOY_SSH_KEY (chave privada de deploy) em Settings > Secrets and variables > Actions."
+          exit 1
+        fi
+        {
+          echo "Host vps"
+          echo "  HostName $VPS_HOST"
+          echo "  User $VPS_USUARIO"
+          echo "  StrictHostKeyChecking yes"
+          echo "  UserKnownHostsFile ~/.ssh/known_hosts"
+          echo "  ConnectTimeout 30"
+          echo "  ServerAliveInterval 15"
+          printf '  %s\n' "${autenticacao[@]}"
+        } > ~/.ssh/config
+        chmod 600 ~/.ssh/config
