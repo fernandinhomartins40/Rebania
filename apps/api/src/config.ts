@@ -40,6 +40,8 @@ const Env = z
     BILLING_WEBHOOK_SECRET: optionalSecret(32),
     // Token do coletor de métricas (Prometheus). Sem token, /v1/metrics responde 404.
     METRICS_TOKEN: optionalSecret(24),
+    // Conector do super painel (Fuse Control). Sem a chave, /v1/fuse-admin/v1 responde 404.
+    FUSE_ADMIN_KEY: optionalSecret(32),
     // Cofre do console (chave do VeloMail, verificação em duas etapas da equipe): 32 bytes
     // em base64 ou hex. Sem ela, o console funciona e avisa o que fica indisponível.
     PLATFORM_SECRETS_KEY: optionalSecret(32),
@@ -69,6 +71,7 @@ export type Config = {
   billingProvider: "none" | "hmac";
   billingWebhookSecret: string | null;
   metricsToken: string | null;
+  fuseAdminKey: string | null;
   platformSecretsKey: string | null;
   appVersion: string;
   /** Durações de sessão (ms). */
@@ -112,6 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     billingProvider: e.BILLING_PROVIDER,
     billingWebhookSecret: e.BILLING_WEBHOOK_SECRET ?? null,
     metricsToken: e.METRICS_TOKEN ?? null,
+    fuseAdminKey: e.FUSE_ADMIN_KEY ?? null,
     platformSecretsKey: e.PLATFORM_SECRETS_KEY ?? null,
     appVersion: e.APP_VERSION,
     webSessionTtlMs: 12 * 3600_000,

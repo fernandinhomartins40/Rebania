@@ -132,12 +132,17 @@ jobs:
           # Token automático da execução (não é secret configurado): só para o pull no GHCR.
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
+          # Chave do conector do super painel (opcional): vai pelo stdin, nunca na linha de comando.
+          FUSE_ADMIN_KEY: ${{ secrets.FUSE_ADMIN_KEY }}
         run: |
           set -e
-          printf '%s\n' "$GHCR_TOKEN" | sshpass -e ssh -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
+          printf '%s\n%s\n' "$GHCR_TOKEN" "$FUSE_ADMIN_KEY" | sshpass -e ssh -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
             "set -e
              cd '$APP_DIR'
-             docker login ghcr.io -u '$GHCR_USER' --password-stdin
+             read -r GHCR_TOKEN
+             read -r FUSE_ADMIN_KEY
+             export FUSE_ADMIN_KEY
+             printf '%s' \"\$GHCR_TOKEN\" | docker login ghcr.io -u '$GHCR_USER' --password-stdin
              trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
              APP_DIR='$APP_DIR' infra/scripts/setup-host.sh
              RELEASE='$RELEASE' APP_DIR='$APP_DIR' REGISTRY='ghcr.io/$OWNER/' infra/scripts/deploy.sh"

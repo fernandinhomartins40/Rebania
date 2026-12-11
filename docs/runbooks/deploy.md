@@ -25,7 +25,7 @@ Registre o resultado em `docs/DECISIONS.md` (P-04). Se 8088 estiver ocupada, tro
 No registro do domínio, crie registros `A` para `rebania.com.br` e `www.rebania.com.br` apontando para `72.60.10.112`.
 
 ## 2. Secret
-No GitHub: repositório → Settings → Secrets and variables → Actions → *New repository secret*: nome `VPS_PASSWORD`, valor = senha de root da VPS 72.60.10.112. Nenhum outro secret é necessário.
+No GitHub: repositório → Settings → Secrets and variables → Actions → *New repository secret*: nome `VPS_PASSWORD`, valor = senha de root da VPS 72.60.10.112. Nenhum outro secret é necessário; `FUSE_ADMIN_KEY` é opcional e liga o conector do super painel (o deploy grava no `.env`).
 
 ## 3. Primeiro deploy
 Faça push/merge na `main` (ou *Run workflow*) e acompanhe em Actions. O primeiro deploy:

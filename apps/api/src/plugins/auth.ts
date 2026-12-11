@@ -43,9 +43,11 @@ export function registerAuth(app: FastifyInstance, ctx: AppContext) {
       ? req.headers.authorization.slice(7).trim()
       : undefined;
 
-    // Webhooks (pagamento, e-mail) não usam cookie: são autenticados pela assinatura HMAC.
+    // Webhooks (pagamento, e-mail) e o conector Fuse Admin não usam cookie: assinatura HMAC.
     const isWebhook =
-      req.url.startsWith("/v1/billing/webhooks/") || req.url.startsWith("/v1/mail/webhooks/");
+      req.url.startsWith("/v1/billing/webhooks/") ||
+      req.url.startsWith("/v1/mail/webhooks/") ||
+      req.url.startsWith("/v1/fuse-admin/");
     if (
       !bearer &&
       !isWebhook &&
