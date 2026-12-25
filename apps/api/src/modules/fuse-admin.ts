@@ -4,6 +4,9 @@
  * ts \n MÉTODO \n caminho a partir de /fuse-admin/v1, com query \n corpo cru). Sem a chave,
  * responde 404. Só contas de cliente: a equipe da plataforma e os clientes de demonstração
  * ficam de fora, e nenhum dado da fazenda sai por aqui.
+ *
+ * Em /internal fica o console da plataforma inteiro (as mesmas rotas de /v1/platform), para o
+ * painel operar sem login separado. Só não entram "me" e "mfa", que são da sessão da pessoa.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Prisma } from "@rebania/db";
@@ -12,7 +15,10 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { audit } from "../lib/audit.ts";
 import type { AppContext } from "../lib/context.ts";
+import { errorHandler } from "../lib/errors.ts";
 import { issuePasswordLink } from "../lib/password-reset.ts";
+import { panelStaff } from "../lib/staff.ts";
+import { platformRoutes } from "./platform/index.ts";
 import { contractTerms, today } from "./platform/shared.ts";
 
 const PREFIX = "/v1";
@@ -140,7 +146,7 @@ export function fuseAdminRoutes(app: FastifyInstance, ctx: AppContext) {
         const got = Buffer.from(String(req.headers["x-fuse-signature"] ?? ""));
         if (got.length !== want.length || !timingSafeEqual(got, Buffer.from(want)))
           throw new FuseError(401, "Assinatura inválida.");
-        if (req.method !== "POST") return;
+        if (req.method === "GET" || req.method === "HEAD") return;
         for (const [s, until] of used) if (until < now) used.delete(s);
         if (used.has(want)) throw new FuseError(401, "Chamada repetida.");
         used.set(want, Number(ts) + WINDOW_MS);
@@ -149,7 +155,7 @@ export function fuseAdminRoutes(app: FastifyInstance, ctx: AppContext) {
       inst.get("/capabilities", async () => ({
         version: "1",
         app: "rebania",
-        features: ["health", "metrics", "users", "actions", "billing"],
+        features: ["health", "metrics", "users", "actions", "billing", "super_admin"],
       }));
 
       inst.get("/health", async () => {
@@ -359,6 +365,36 @@ export function fuseAdminRoutes(app: FastifyInstance, ctx: AppContext) {
           .filter((s) => !req.query.status || s.status === req.query.status);
         return { subscriptions };
       });
+
+      void inst.register(
+        async (panel) => {
+          panel.setErrorHandler((err, req, reply) =>
+            err instanceof FuseError
+              ? reply.status(err.status).send({ error: err.message })
+              : errorHandler(err as Error, req, reply),
+          );
+          // Roda depois da assinatura (hook do plugin de fora).
+          panel.addHook("preHandler", async (req) => {
+            const route = req.routeOptions.url?.split("/internal")[1] ?? "";
+            if (/^\/v1\/platform\/(me|mfa)(\/|$)/.test(route))
+              throw new FuseError(404, "Recurso não encontrado.");
+            const admin = await db.platformAdmin.findFirst({
+              where: { role: "admin", user: { disabledAt: null } },
+              orderBy: { grantedAt: "asc" },
+              select: { userId: true, role: true },
+            });
+            if (!admin) throw new FuseError(503, "Nenhum administrador ativo no app.");
+            panelStaff.set(req, { userId: admin.userId, sessionId: "", role: admin.role });
+            if (req.method !== "GET")
+              req.log.info(
+                { actor: String(req.headers["x-fuse-actor"] ?? ""), route },
+                "ação pelo painel Fuse Control",
+              );
+          });
+          platformRoutes(panel, ctx);
+        },
+        { prefix: "/internal" },
+      );
     },
     { prefix: `${PREFIX}/fuse-admin/v1` },
   );

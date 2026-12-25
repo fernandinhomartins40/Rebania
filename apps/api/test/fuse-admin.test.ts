@@ -11,7 +11,7 @@ let owner: { id: string; email: string };
 let seq = 0;
 
 const call = (
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PATCH" | "PUT",
   path: string,
   body?: object,
   o: { key?: string; ts?: string } = {},
@@ -130,5 +130,39 @@ describe("fuse-admin", () => {
       amount_cents: 49_900,
       plan: "Profissional",
     });
+  });
+
+  it("console completo pelo painel: age como administrador, só com assinatura", async () => {
+    const root = "/internal/v1/platform";
+    const url = `/v1${BASE}${root}/overview`;
+    expect((await env.app.inject({ method: "GET", url })).statusCode).toBe(401);
+
+    // Sem administrador ativo não há em nome de quem agir.
+    const admins = await env.db.platformAdmin.findMany({ select: { userId: true } });
+    const ids = admins.map((a) => a.userId);
+    await env.db.user.updateMany({
+      where: { id: { in: ids } },
+      data: { disabledAt: new Date() },
+    });
+    expect((await call("GET", `${root}/overview`)).statusCode).toBe(503);
+
+    const staff = await createStaff(env.db);
+    for (const path of ["overview", "customers", "finance", "ops", "team", "settings", "audit"])
+      expect((await call("GET", `${root}/${path}`)).statusCode, path).toBe(200);
+    expect((await call("PATCH", `${root}/customers/${orgId}`, { city: "Lins" })).statusCode).toBe(
+      200,
+    );
+    const log = await env.db.auditEntry.findFirstOrThrow({
+      where: { organizationId: orgId, action: "customer.update" },
+    });
+    expect(log.actorUserId).toBe(staff.id);
+    expect((await call("PATCH", `${root}/customers/${orgId}`, { name: "x" })).statusCode).toBe(400);
+
+    // Sessão e verificação em duas etapas são da pessoa, não do painel.
+    expect((await call("GET", `${root}/me`)).statusCode).toBe(404);
+    expect((await call("POST", `${root}/mfa/setup`, {})).statusCode).toBe(404);
+    // O console de sempre continua exigindo login.
+    const old = await env.app.inject({ method: "GET", url: "/v1/platform/overview" });
+    expect(old.statusCode).toBe(401);
   });
 });

@@ -11,6 +11,13 @@ export interface StaffContext {
 }
 
 /**
+ * Pedidos do painel Fuse Control, já autenticados pela assinatura HMAC do conector
+ * (modules/fuse-admin.ts): chegam sem sessão e agem como o administrador da plataforma.
+ * O painel tem o próprio login e pede o próprio código nas ações sensíveis.
+ */
+export const panelStaff = new WeakMap<FastifyRequest, StaffContext>();
+
+/**
  * Acesso ao console: conta da equipe (404 para quem não é, sem revelar o console),
  * permissão do papel e, com o cofre configurado, verificação em duas etapas nesta sessão.
  */
@@ -20,6 +27,11 @@ export async function requireStaff(
   permission: PlatformPermission | null,
   opts: { skipMfa?: boolean } = {},
 ): Promise<StaffContext> {
+  const panel = panelStaff.get(req);
+  if (panel) {
+    if (permission && !platformRoleHas(panel.role, permission)) throw forbidden();
+    return panel;
+  }
   const { userId, sessionId } = requireAuth(req);
   const admin = await ctx.db.platformAdmin.findUnique({ where: { userId } });
   if (!admin) throw notFound("Recurso");
