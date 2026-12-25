@@ -21,6 +21,7 @@ import { customerRoutes } from "./modules/customer.ts";
 import { platformRoutes } from "./modules/platform/index.ts";
 import { webhookRoutes } from "./modules/webhooks.ts";
 import { depthRoutes } from "./modules/depth.ts";
+import { fuseAdminRoutes } from "./modules/fuse-admin.ts";
 import { metricsRoutes } from "./modules/metrics.ts";
 import { orgRoutes } from "./modules/org.ts";
 import { syncRoutes } from "./modules/sync.ts";
@@ -84,6 +85,7 @@ export async function buildApp(input: AppContext) {
   webhookRoutes(app, ctx);
   depthRoutes(app, ctx);
   metricsRoutes(app, ctx);
+  fuseAdminRoutes(app, ctx);
 
   return app;
 }
